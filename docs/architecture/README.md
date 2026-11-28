@@ -73,6 +73,7 @@ flowchart TD
 | 🤝 [**`sub_agent_delegation_pattern.md`**](./sub_agent_delegation_pattern.md) | **Agent Orchestration** | Core proprietary algorithms, quantitative trading alpha weights, lock-free ring buffers | Low (Handled by Primary Agent) | Medium-High (Two-Tier LLM Hierarchy) |
 | ⚙️ [**`strict_ide_profile_binding.md`**](./strict_ide_profile_binding.md) | **Client / IDE Configuration** | Defense systems (ITAR), air-gapped workstations, accidental cloud tool calls | Low-Medium (Profile Switch) | **Minimal** (Config JSON + Pre-Flight Linter) |
 | 🔀 [**`gateway_router_pattern.md`**](./gateway_router_pattern.md) | **Network Proxy (LiteLLM)** | Enterprise developer fleets, dynamic token cost arbitrage, centralized audit logging | **Zero** (Automated at Network Layer) | **Implemented & Verified** |
+| 📊 [**`hybrid_trust_benchmark.md`**](./hybrid_trust_benchmark.md) | **Cross-Tier Telemetry** | Cloud token reduction (`81–97%`) and sub-millisecond middleware latency profiles | Benchmark Report | **Measured & Verified** |
 | 🏢 [**`hybrid_trust_use_cases.md`**](./hybrid_trust_use_cases.md) | **Master Use Case Guide** | Quantitative finance (HFT), healthcare (HIPAA), payments (PCI-DSS), air-gapped defense | Reference | Reference Guide & Threat Models |
 
 ---

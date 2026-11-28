@@ -13,6 +13,7 @@ Supported Scenarios:
   - inference_saturation: Local LLM engine batch queue latency & KV-cache eviction
   - matching_engine_race: HFT lock-free ring buffer concurrency race condition
   - hipaa_pii_leak: Regulated PANs, SSNs, and patient IDs for DLP testing
+  - ehr_copay_deadlock: Healthcare EHR settlement deadlock with PHI and PAN tokens
   - all: Mixed production traffic across all services
 """
 
@@ -234,6 +235,32 @@ SCENARIOS: dict[str, dict[str, Any]] = {
             (
                 "ERROR",
                 "AWS S3 invoice upload failed access_key=AKIAIOSFODNN7EXAMPLE secret_key=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+                0.2,
+            ),
+        ],
+    },
+    "ehr_copay_deadlock": {
+        "service": "ehr",
+        "description": "Healthcare EHR intake & payment gateway deadlock with embedded PHI/PAN tokens",
+        "events": [
+            (
+                "INFO",
+                "EHR FHIR intake worker connected to internal shard node=10.20.1.14:5432",
+                0.3,
+            ),
+            (
+                "WARN",
+                "Insurance eligibility query delayed latency_ms=1540 patient_id=PT-90218",
+                0.25,
+            ),
+            (
+                "ERROR",
+                "HL7 claim reconciliation failed mrn=MRN-884912 ssn=000-12-3456 email=billing@hospital.org",
+                0.25,
+            ),
+            (
+                "CRITICAL",
+                "Copay gateway deadlock on card 4111-1111-1111-1111 cvv=482 tx_id=tx_ehr_7741",
                 0.2,
             ),
         ],

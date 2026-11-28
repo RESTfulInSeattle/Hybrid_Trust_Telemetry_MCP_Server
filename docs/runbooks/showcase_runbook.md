@@ -91,7 +91,7 @@ flowchart TB
    ```
 2. **Execute Static Analysis & Test Suite Verification:**
    ```bash
-   # Verify all 79 automated unit, security boundary, and gateway router tests pass
+   # Verify all automated unit, security boundary, SSE auth, gateway, and threat defense tests pass
    uv run pytest -v
 
    # Verify linting, formatting, and strict type checking
@@ -118,17 +118,23 @@ uv run mcp dev src/telemetry_mcp_server/server.py
 1. **Dynamic OpenAPI Schema Generation:**
    - Point out how standard Python type hints (`str`, `int`) and docstrings automatically compile into strict JSON Schemas without manual boilerplate.
 2. **The Complete MCP Primitive Suite:**
-   - **Tools Tab (`tools/list`):** Show all 4 diagnostic tools:
+   - **Tools Tab (`tools/list`):** Show all 8 governed tools:
      - `get_system_health`: High-level platform, database, and inference gateway health probe.
-     - `read_recent_errors`: Context-bounded log tailing.
+     - `read_recent_errors`: Context-bounded log tailing with dynamic DLP scrubbing.
      - `search_logs_by_pattern`: Regex and case-insensitive substring searching.
+     - `filter_logs`: Structured JSON and syslog severity/time-window filtering.
      - `list_available_services`: Dynamic service discovery.
+     - `delegate_telemetry_investigation`: Local sub-agent synthesis for proprietary logs.
+     - `get_security_posture`: Active trust zone, authenticated role, and DLP audit counters.
+     - `sanitize_telemetry_payload`: Interactive DLP redaction preview utility.
    - **Resources Tab (`resources/list`):** Show passive data URIs:
      - `telemetry://health`
+     - `telemetry://security`
      - `telemetry://services`
      - `telemetry://logs/{service}`
    - **Prompts Tab (`prompts/list`):** Show server-defined triage workflows:
      - `incident_triage`: Standardized 4-step investigation orchestrating blast radius detection, log tailing, pattern matching, and root cause synthesis.
+     - `hybrid_trust_triage`: Zero-egress delegation workflow for proprietary/regulated services.
 3. **Execute `get_system_health()` Live:**
    - Click `Call Tool` to inspect the response:
      ```json
@@ -214,25 +220,28 @@ Demonstrate how the server handles adversarial, injection, or traversal attacks:
 
 ---
 
-### Step 4: Hybrid-Trust Architecture & Trade Secret Defense (60 seconds)
+### Step 4: Live Incident Simulation & Dynamic DLP Scrubbing (60 seconds)
 
-Open [`docs/architecture/hybrid_trust_use_cases.md`](../architecture/hybrid_trust_use_cases.md) and [`README.md`](../../README.md).
+Demonstrate end-to-end Scenario A (HFT Trade Secrets) and Scenario B (HIPAA / PCI-DSS) protection:
 
-**The Challenge:**
-> *"Production telemetry contains trade secrets—proprietary algorithm parameters, internal IP addresses (`10.0.4.12`), database schemas, and customer PII. If you connect a cloud frontier model (Claude 3.5 Sonnet, GPT-4o) directly to telemetry tools, you risk exfiltrating intellectual property into third-party cloud logs or training data."*
+1. **Trigger Live Enterprise Incident Datasets (`scripts/simulate_incident.py`):**
+   ```bash
+   uv run python scripts/simulate_incident.py \
+     --scenario matching_engine_race --burst 8 --format mixed
+   uv run python scripts/simulate_incident.py \
+     --scenario ehr_copay_deadlock --burst 8 --format json
+   ```
+   - Inspects live `logs/matching_engine.log` (lock-free ring buffer race & formula weights) and `logs/ehr.log` (MRNs, SSNs, Luhn-valid PANs, RFC 1918 IPs).
 
-**The Hybrid-Trust Solution:**
-- **Zero-Egress Zone (Local Trust Tier):**
-  - An on-premise local model (e.g., Qwen 2.5 32B or Llama 3 on an Apple Silicon M5 Pro via Ollama or `vllm-mlx`) binds to the Telemetry MCP Server.
-  - It inspects raw logs, stack traces, and internal infrastructure entirely behind the corporate firewall.
-- **General Egress Zone (Frontier Cloud Tier):**
-  - The local model synthesizes raw telemetry into an **anonymized, abstract computer science problem**.
-  - The frontier cloud model receives only the clean abstraction to generate complex architectural refactorings or code patches without ever seeing raw internal telemetry.
-- **Four Governed Patterns Documented in `docs/architecture/`:**
-  1. [**Dynamic DLP Pattern**](../architecture/dynamic_dlp_pattern.md): Context-aware redaction at the MCP boundary.
-  2. [**Sub-Agent Delegation Pattern**](../architecture/sub_agent_delegation_pattern.md): Cloud orchestrator delegates raw log analysis to local sub-agents.
-  3. [**Strict IDE Profile Binding**](../architecture/strict_ide_profile_binding.md): Air-gapping telemetry MCP tools exclusively to local model profiles in Continue.dev / Cline.
-  4. [**Gateway Router Pattern**](../architecture/gateway_router_pattern.md): LiteLLM proxy dynamically swapping models based on tool sensitivity.
+2. **Demonstrate Dynamic DLP in MCP Inspector:**
+   - Switch to `sanitize_telemetry_payload` in the MCP Inspector (`uv run mcp dev src/telemetry_mcp_server/server.py`) with `trust_mode="REDACTED_CLOUD"` vs. `"STRICT_LOCAL"`.
+   - Call `get_security_posture()` to show live `redaction_metrics` incrementing across `pci_dss`, `pii_hipaa`, `credentials`, `network_topology`, and `trade_secrets`.
+
+3. **Demonstrate Sub-Agent Delegation & Sanitized RCA (`delegate_telemetry_investigation`):**
+   - Invoke `delegate_telemetry_investigation(service_name="matching_engine", issue_description="Investigate concurrency latency spike")` in MCP Inspector or the IDE.
+   - Highlight that raw proprietary symbols (`order_book_ring_buffer`, `formula_weights`) never leave the local trust boundary—only a `< 400`-token abstract concurrency briefing reaches the frontier cloud context (**81–97% token reduction**; see [`hybrid_trust_benchmark.md`](../architecture/hybrid_trust_benchmark.md)).
+
+Open [`docs/architecture/hybrid_trust_use_cases.md`](../architecture/hybrid_trust_use_cases.md) and [`README.md`](../../README.md) to summarize the four governed patterns documented in `docs/architecture/`.
 
 ---
 
@@ -303,9 +312,19 @@ Explain how the server operates in a heterogeneous distributed engineering envir
   - **Remote LAN Clients (Windows 11 / Remote Workstations):** Cannot spawn child processes across OS boundaries.
 
 **The Solution:**
-Launch the server as a network daemon:
+Launch the server as an authenticated network daemon (with Bearer token role mapping to `REDACTED_CLOUD` / `STRICT_LOCAL`):
 ```bash
-uv run telemetry-mcp-server --transport sse --host 0.0.0.0 --port 8080
+MCP_AUTH_TOKENS="cloud-tok:cloud_agent:win11-ide,local-tok:local_trusted:mac-studio" \
+  uv run telemetry-mcp-server --transport sse --host 0.0.0.0 --port 8080 --require-auth
+```
+
+Or deploy via Docker with a non-root user and read-only `/logs` mount:
+```bash
+docker build -t telemetry-mcp-server .
+docker run --rm -p 8080:8080 -v "$(pwd)/logs:/logs:ro" \
+  -e MCP_AUTH_TOKENS="cloud-tok:cloud_agent:remote-ide" \
+  -e MCP_REQUIRE_AUTH=true \
+  telemetry-mcp-server
 ```
 
 Configure remote Windows 11 clients in `mcp_settings.json`:
@@ -418,7 +437,7 @@ Open [`AGENTS.md`](../../AGENTS.md) in your editor.
 > *"We maintain [`AGENTS.md`](../../AGENTS.md) as an executable specification. It codifies architectural constraints, typing standards, and security requirements so AI assistants operate under strict governance.
 >
 > Every modification must clear rigorous automated gates:
-> 1. **Unit & Security Testing:** `uv run pytest -v` executes 79 automated tests across 10 test modules, including negative adversarial path traversal suites, dynamic DLP rules, sub-agent delegation, and AI Gateway Router dynamic routing and fail-closed enforcement.
+> 1. **Unit & Security Testing:** `uv run pytest -v` executes 91 automated tests across 12 test modules, including negative adversarial path traversal suites, dynamic DLP rules, SSE Bearer auth role mapping, sub-agent delegation, AI Gateway Router dynamic routing, and cross-tier Hybrid-Trust threat defense verification.
 > 2. **Static Analysis & Formatting:** `uv run ruff check .` and `uv run ruff format --check .`.
 > 3. **Strict Typing:** `uv run mypy src/ scripts/ tests/` ensuring comprehensive type safety on all tool interfaces and proxy pipelines."*
 
@@ -441,13 +460,14 @@ Open [`AGENTS.md`](../../AGENTS.md) in your editor.
 | Action | Command | Purpose |
 | :--- | :--- | :--- |
 | **Sync Dependencies** | `uv sync` | Ensure virtual environment and dependencies are aligned |
-| **Run Regression Tests** | `uv run pytest -v` | Execute all 79 unit, security boundary, and gateway router tests |
+| **Run Regression Tests** | `uv run pytest -v` | Execute all 91 unit, security, SSE auth, gateway, and threat defense tests |
 | **Type Check** | `uv run mypy src/ scripts/ tests/` | Verify strict typing across tools, security, server, and scripts |
 | **Lint & Format Check** | `uv run ruff check . && uv run ruff format --check .` | Ensure code quality conforms to repository standards |
 | **Python Smoke Test** | `uv run python -c "from telemetry_mcp_server.server import get_system_health; print(get_system_health())"` | Verify health probe without launching browser |
 | **Launch MCP Inspector** | `uv run mcp dev src/telemetry_mcp_server/server.py` | Open interactive browser test bench for tools, resources, and prompts |
 | **Run CLI Entrypoint (stdio)** | `uv run telemetry-mcp-server` | Standard stdio transport for local IDEs (Cline / Continue) |
-| **Run Daemon (SSE)** | `uv run telemetry-mcp-server --transport sse --host 0.0.0.0 --port 8080` | Network transport for remote LAN clients (Windows 11 / remote IDEs) |
+| **Run Authenticated SSE** | `MCP_BEARER_TOKEN=secret uv run telemetry-mcp-server --transport sse --require-auth` | Authenticated network transport enforcing Bearer token role mapping |
+| **Build Container Image** | `docker build -t telemetry-mcp-server .` | Build multi-stage non-root Docker image for SSE deployment |
 | **Launch AI Gateway Router** | `python scripts/gateway_proxy.py --port 4000 --config config/litellm_config.yaml` | Start proxy with tool inspection, model swapping, and fail-closed security |
 | **Gateway Metrics & Audit** | `curl -s http://localhost:4000/metrics` | Inspect live route diversion counts, token savings, and zero-egress audit log |
 

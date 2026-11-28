@@ -12,6 +12,10 @@ import urllib.error
 import urllib.request
 from typing import Any
 
+from telemetry_mcp_server.auth import (
+    get_authenticated_client_context,
+    get_effective_security_mode,
+)
 from telemetry_mcp_server.config import settings
 from telemetry_mcp_server.dlp import audit_metrics
 from telemetry_mcp_server.tools.logs import list_available_services
@@ -69,16 +73,24 @@ def get_security_posture() -> str:
         monitored services, and local inference gateway connectivity.
     """
     local_gateway_status = _check_local_llm_health(settings.local_llm_url)
+    effective_mode = get_effective_security_mode()
+    client_context = get_authenticated_client_context()
 
     posture_payload: dict[str, Any] = {
         "hybrid_trust_posture": {
-            "active_security_mode": settings.security_mode,
+            "active_security_mode": effective_mode,
             "dlp_enabled": settings.dlp_enabled,
             "egress_classification": (
                 "Zero-Leak Cloud Redaction Active"
-                if settings.security_mode == "REDACTED_CLOUD"
-                else "Trusted Local stdio (Audited)"
+                if effective_mode == "REDACTED_CLOUD"
+                else (
+                    "Shadow Audit Mode (Unredacted + Audited)"
+                    if effective_mode == "AUDIT_ONLY"
+                    else "Trusted Local Zone (Audited)"
+                )
             ),
+            "authenticated_client": client_context
+            or {"client_id": "stdio-local", "role": "local_session"},
         },
         "dlp_scrubbers": {
             "pci_dss": "Luhn algorithm checksum verification & cardholder PAN masking",

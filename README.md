@@ -205,7 +205,7 @@ The project follows a 10-phase skill development curriculum spanning core protoc
 
 ```mermaid
 flowchart TD
-    subgraph Completed["✅ Completed & Verified"]
+    subgraph Completed["✅ Completed & Verified (Phases 1–10)"]
         M1["Phase 1:<br/>MVP Foundation"]
         M2["Phase 2:<br/>Security & Testing"]
         M3["Phase 3:<br/>MCP Resources & Prompts"]
@@ -214,15 +214,11 @@ flowchart TD
         M6["Phase 6:<br/>Strict IDE Binding (Client Layer)"]
         M7["Phase 7:<br/>Sub-Agent Delegation (Agent Layer)"]
         M8["Phase 8:<br/>Gateway Router (Network Layer)"]
-    end
-
-    subgraph InFlight["🚀 In-Flight & Planned"]
         M9["Phase 9:<br/>Remote SSE & Containers"]
-        M10["Phase 10:<br/>Enterprise E2E Benchmark Suite"]
+        M10["Phase 10:<br/>Enterprise E2E Verification"]
     end
 
-    M1 --> M2 --> M3 --> M4 --> M5 --> M6 --> M7 --> M8
-    M8 -.-> M9 --> M10
+    M1 --> M2 --> M3 --> M4 --> M5 --> M6 --> M7 --> M8 --> M9 --> M10
 ```
 
 | Phase | Milestone Name | Key Deliverables | Status |
@@ -235,8 +231,8 @@ flowchart TD
 | **06** | **Hybrid-Trust: Strict IDE Binding** | Continue.dev dual profiles, `verify_ide_isolation.py` pre-flight linter | **Completed** |
 | **07** | **Hybrid-Trust: Sub-Agent Delegation** | Two-tier agent hierarchy, `delegate_telemetry_investigation`, local fallback | **Completed** |
 | **08** | **Hybrid-Trust: Gateway Router** | Tool-triggered proxy model swapping, fail-closed enforcement, LiteLLM config | **Completed** |
-| **09** | **Remote SSE & Containers** | Multi-stage Dockerfile, Starlette SSE transport daemon, HTTP Bearer auth | *In-Flight* |
-| **10** | **Enterprise E2E Verification** | High-concurrency benchmarks, end-to-end chaos tests, SOC 2 compliance pack | *Planned* |
+| **09** | **Remote SSE & Containers** | Multi-stage `Dockerfile`, Starlette SSE transport daemon, HTTP Bearer RBAC | **Completed** |
+| **10** | **Enterprise E2E Verification** | Scenario A/B datasets, adversarial threat suite, [**benchmark report**](./docs/architecture/hybrid_trust_benchmark.md) | **Completed** |
 
 👉 *For exhaustive milestone deliverables, code snippets, and learning competencies, see the [**Full Project Roadmap (`docs/roadmap.md`)**](./docs/roadmap.md).*
 

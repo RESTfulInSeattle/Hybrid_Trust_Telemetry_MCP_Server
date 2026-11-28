@@ -14,6 +14,7 @@ import re
 from dataclasses import dataclass, field
 from threading import Lock
 
+from telemetry_mcp_server.auth import get_effective_security_mode
 from telemetry_mcp_server.config import settings
 
 # ---------------------------------------------------------------------------
@@ -298,7 +299,7 @@ class DLPScrubber:
         Returns:
             DLPResult containing the sanitized text and redaction metadata.
         """
-        active_mode = (mode or settings.security_mode).upper()
+        active_mode = (mode or get_effective_security_mode()).upper()
         if not settings.dlp_enabled or not payload:
             return DLPResult(text=payload, redacted_count=0, categories={})
 

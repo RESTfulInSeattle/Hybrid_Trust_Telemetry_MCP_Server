@@ -218,17 +218,17 @@ flowchart TD
 
 ---
 
-## Phase 9: Containerization & Remote Transport (SSE)
+## Phase 9: Containerization & Remote Transport (SSE) (Completed)
 *Focus: Cloud-native deployment, containerization, and remote agent connectivity.*
 
-- [ ] **Docker Packaging:**
+- [x] **Docker Packaging:**
   - Build a lightweight `Dockerfile` using multi-stage `uv` builds.
   - Support non-root container execution with read-only mounted volume for `/logs`.
-- [ ] **Server-Sent Events (SSE) Transport Mode:**
+- [x] **Server-Sent Events (SSE) Transport Mode:**
   - Expose `--transport sse` with Starlette / Uvicorn runner for remote AI agents and centralized observability gateways.
-- [ ] **Authentication & Access Control:**
-  - Implement HTTP Bearer token validation for SSE endpoints.
-  - Map incoming tokens to client identity roles for downstream authorization.
+- [x] **Authentication & Access Control:**
+  - Implement HTTP Bearer token validation for SSE endpoints (`src/telemetry_mcp_server/auth.py`).
+  - Map incoming tokens to client identity roles (`local_trusted`, `cloud_agent`, `auditor`) for downstream DLP authorization.
 
 **Key Competencies Acquired:**
 - Packaging MCP servers for production Kubernetes/container environments.
@@ -236,22 +236,22 @@ flowchart TD
 
 ---
 
-## Phase 10: Enterprise Hybrid-Trust Verification & Live Showcase
+## Phase 10: Enterprise Hybrid-Trust Verification & Live Showcase (Completed)
 *Focus: End-to-end integration across all tiers, threat defense verification suite, and portfolio demonstration runbook.*  
 *Architectural Specification:* [**`docs/architecture/hybrid_trust_use_cases.md`**](./architecture/hybrid_trust_use_cases.md) & [**`docs/runbooks/showcase_runbook.md`**](./runbooks/showcase_runbook.md)
 
-- [ ] **End-to-End Enterprise Scenario Datasets:**
+- [x] **End-to-End Enterprise Scenario Datasets:**
   - **Scenario A (HFT Quant Trading):** Simulated race condition in proprietary lock-free order book (`logs/matching_engine.log`).
   - **Scenario B (Healthcare/FinTech):** Simulated payment gateway deadlock with embedded PANs and patient tokens (`logs/payment.log`, `logs/ehr.log`).
-- [ ] **Adversarial Threat Defense Test Suite (`tests/test_hybrid_trust_threats.py`):**
+- [x] **Adversarial Threat Defense Test Suite (`tests/test_hybrid_trust_threats.py`):**
   - Regression testing across the 4 hybrid-trust defense layers:
     1. *Indirect Prompt Injection Defense:* Malicious log instructions cannot trigger unauthorized cloud egress.
     2. *Trade Secret Exfiltration Defense:* Zero proprietary code strings leak beyond localhost boundaries.
     3. *Regulatory Compliance Verification:* Zero PAN/PHI tokens present in cloud-bound payloads.
     4. *Context Window Blowout Prevention:* Verifying tail bounded limits and sub-agent brief token caps (< 500 tokens).
-- [ ] **Benchmarking & Cost Analysis Report (`docs/architecture/hybrid_trust_benchmark.md`):**
+- [x] **Benchmarking & Cost Analysis Report (`docs/architecture/hybrid_trust_benchmark.md`):**
   - Measure token reduction (cloud vs. local sub-agent) and latency trade-offs across all patterns.
-- [ ] **Showcase Runbook Updates (`docs/runbooks/showcase_runbook.md`):**
+- [x] **Showcase Runbook Updates (`docs/runbooks/showcase_runbook.md`):**
   - Add 5-minute interactive demonstration script walking through:
     1. Live incident trigger via `scripts/simulate_incident.py`.
     2. Dynamic DLP scrubbing demonstration in MCP inspector.
@@ -271,7 +271,7 @@ flowchart TD
 | :--- | :--- | :--- | :--- | :--- |
 | **Phase 5** | [**Dynamic DLP**](./architecture/dynamic_dlp_pattern.md) | **Server Layer** (`MCPServer`) | PII, API Keys, Tokens, IPs | `src/telemetry_mcp_server/dlp.py` |
 | **Phase 6** | [**Strict IDE Binding**](./architecture/strict_ide_profile_binding.md) | **Client / IDE Layer** | Air-gapped environments, ITAR | `examples/continue_config.json`, `verify_ide_isolation.py` |
-| **Phase 7** | [**Sub-Agent Delegation**](./architecture/sub_agent_delegation_pattern.md) | **Agent Orchestration Layer** | Algorithmic IP, Trade Secrets | `tools/delegation.py`, `run_sub_agent_delegation.py` |
+| **Phase 7** | [**Sub-Agent Delegation**](./architecture/sub_agent_delegation_pattern.md) | **Agent Orchestration Layer** | Algorithmic IP, Trade Secrets | `src/telemetry_mcp_server/tools/delegation.py`, `tests/test_delegation.py` |
 | **Phase 8** | [**Gateway Router**](./architecture/gateway_router_pattern.md) | **Network Proxy Layer** | Enterprise fleets, Cost optimization | `config/litellm_config.yaml`, `gateway_proxy.py` |
-| **Phase 9** | **Remote SSE & Containers** | **Cloud-Native Infrastructure** | Remote connectivity, Daemon orchestration | `Dockerfile`, `telemetry_mcp_server --transport sse` |
-| **Phase 10** | [**Enterprise Showcase**](./architecture/hybrid_trust_use_cases.md) | **End-to-End System** | Defense-in-depth, Threat validation | `tests/test_hybrid_trust_threats.py`, Demo Runbook |
+| **Phase 9** | **Remote SSE & Containers** | **Cloud-Native Infrastructure** | Remote connectivity, Bearer RBAC | `Dockerfile`, `src/telemetry_mcp_server/auth.py` |
+| **Phase 10** | [**Enterprise Showcase**](./architecture/hybrid_trust_use_cases.md) | **End-to-End System** | Defense-in-depth, Threat validation | `tests/test_hybrid_trust_threats.py`, [**Benchmark Report**](./architecture/hybrid_trust_benchmark.md) |

@@ -2,7 +2,7 @@
 
 Initializes the MCPServer instance, registers diagnostic tools, telemetry resources,
 and triage prompts, and configures CLI / runtime transports (stdio, SSE, streamable-http)
-with first-class Hybrid-Trust security governance.
+with first-class Hybrid-Trust security governance and optional HTTP Bearer authentication.
 """
 
 from __future__ import annotations
@@ -13,7 +13,16 @@ import sys
 from pathlib import Path
 
 from mcp.server import MCPServer
+from mcp.server.auth.provider import TokenVerifier
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
 
+from telemetry_mcp_server.auth import (
+    StaticBearerTokenVerifier,
+    create_auth_settings,
+    get_effective_security_mode,
+)
 from telemetry_mcp_server.config import settings
 from telemetry_mcp_server.dlp import sanitize_payload
 from telemetry_mcp_server.prompts.incident_triage import register_prompts
@@ -38,14 +47,13 @@ from telemetry_mcp_server.tools.security_posture import (
     get_security_posture as _get_security_posture,
 )
 
-# Initialize the Model Context Protocol (MCP 2.x) server
-mcp = MCPServer(
-    name="TelemetryInspector",
-    instructions="Governed observability and telemetry server providing system health, log inspection, and hybrid-trust security boundaries.",
+SERVER_NAME = "TelemetryInspector"
+SERVER_INSTRUCTIONS = (
+    "Governed observability and telemetry server providing system health, "
+    "log inspection, and hybrid-trust security boundaries."
 )
 
 
-@mcp.tool()
 def get_system_health() -> str:
     """Returns the current health status of foundational services and host metrics.
 
@@ -61,7 +69,6 @@ def get_system_health() -> str:
     return _get_system_health()
 
 
-@mcp.tool()
 def read_recent_errors(service_name: str, lines: int = 50) -> str:
     """Retrieve the most recent log entries for a specific service.
 
@@ -70,7 +77,7 @@ def read_recent_errors(service_name: str, lines: int = 50) -> str:
     Output is automatically governed by active hybrid-trust DLP policies.
 
     Args:
-        service_name: Name of the service (e.g., 'auth', 'payment', 'database', 'inference', 'matching_engine').
+        service_name: Name of the service (e.g., 'auth', 'payment', 'database', 'inference', 'matching_engine', 'ehr').
         lines: Number of lines to tail from the log file (1-200, default 50).
 
     Returns:
@@ -80,7 +87,6 @@ def read_recent_errors(service_name: str, lines: int = 50) -> str:
     return _read_recent_errors(service_name=service_name, lines=lines)
 
 
-@mcp.tool()
 def search_logs_by_pattern(
     service_name: str, pattern: str, max_matches: int = 20
 ) -> str:
@@ -91,7 +97,7 @@ def search_logs_by_pattern(
     Output is automatically governed by active hybrid-trust DLP policies.
 
     Args:
-        service_name: Name of target service (e.g., 'auth', 'payment', 'database', 'inference', 'matching_engine').
+        service_name: Name of target service (e.g., 'auth', 'payment', 'database', 'inference', 'matching_engine', 'ehr').
         pattern: Regex or substring pattern to match (e.g., '500 Internal', 'NullPointer', 'timeout').
         max_matches: Maximum number of matching lines to return (1-100, default 20).
 
@@ -105,7 +111,6 @@ def search_logs_by_pattern(
     )
 
 
-@mcp.tool()
 def filter_logs(
     service_name: str,
     level: str | None = None,
@@ -120,7 +125,7 @@ def filter_logs(
     Supports both structured JSON log entries and standard bracketed syslog formats.
 
     Args:
-        service_name: Name of target service (e.g., 'auth', 'payment', 'database', 'inference', 'matching_engine').
+        service_name: Name of target service (e.g., 'auth', 'payment', 'database', 'inference', 'matching_engine', 'ehr').
         level: Minimum log level to return ('DEBUG', 'INFO', 'WARN', 'ERROR', 'CRITICAL').
         start_time: Optional ISO-8601 or standard timestamp string lower bound (e.g., '2026-10-25T18:30:00').
         end_time: Optional ISO-8601 or standard timestamp string upper bound.
@@ -138,7 +143,6 @@ def filter_logs(
     )
 
 
-@mcp.tool()
 def delegate_telemetry_investigation(
     service_name: str,
     issue_description: str,
@@ -153,7 +157,7 @@ def delegate_telemetry_investigation(
     the findings and returns an abstract, trade-secret-free root cause summary.
 
     Args:
-        service_name: Name of target service (e.g., 'auth', 'payment', 'database', 'inference', 'matching_engine').
+        service_name: Name of target service (e.g., 'auth', 'payment', 'database', 'inference', 'matching_engine', 'ehr').
         issue_description: Description of the observed symptom, alert, or diagnostic goal.
         max_summary_tokens: Maximum tokens in the returned sanitized brief (100-800, default 400).
 
@@ -168,7 +172,6 @@ def delegate_telemetry_investigation(
     )
 
 
-@mcp.tool()
 def get_security_posture() -> str:
     """Returns the current hybrid-trust security posture and governance telemetry.
 
@@ -183,7 +186,6 @@ def get_security_posture() -> str:
     return _get_security_posture()
 
 
-@mcp.tool()
 def sanitize_telemetry_payload(
     payload: str,
     trust_mode: str | None = None,
@@ -204,11 +206,10 @@ def sanitize_telemetry_payload(
     return sanitize_payload(payload=payload, mode=trust_mode)
 
 
-@mcp.tool()
 def list_available_services() -> list[str]:
     """List all service identifiers available for telemetry and log inspection.
 
-    Use this tool to discover what services (e.g., 'auth', 'payment', 'database', 'inference', 'matching_engine')
+    Use this tool to discover what services (e.g., 'auth', 'payment', 'database', 'inference', 'matching_engine', 'ehr')
     currently have active log streams in the system.
 
     Returns:
@@ -217,70 +218,184 @@ def list_available_services() -> list[str]:
     return _list_available_services()
 
 
-# Register Resources and Prompts
-register_resources(mcp)
-register_prompts(mcp)
+def register_tools(target_mcp: MCPServer) -> None:
+    """Register all governed telemetry MCP tools onto an MCPServer instance."""
+    for tool_fn in (
+        get_system_health,
+        read_recent_errors,
+        search_logs_by_pattern,
+        filter_logs,
+        delegate_telemetry_investigation,
+        get_security_posture,
+        sanitize_telemetry_payload,
+        list_available_services,
+    ):
+        target_mcp.tool()(tool_fn)
+
+
+def register_health_route(target_mcp: MCPServer) -> None:
+    """Register an unauthenticated HTTP liveness endpoint for container healthchecks."""
+
+    @target_mcp.custom_route("/healthz", methods=["GET"])
+    async def healthz(_request: Request) -> Response:
+        return JSONResponse(
+            {
+                "status": "ok",
+                "service": SERVER_NAME,
+                "security_mode": get_effective_security_mode(),
+                "auth_required": target_mcp.settings.auth is not None,
+            }
+        )
+
+
+def create_mcp_server(
+    *,
+    require_auth: bool = False,
+    token_verifier: TokenVerifier | None = None,
+    required_scopes: list[str] | None = None,
+) -> MCPServer:
+    """Build a configured TelemetryInspector MCPServer instance.
+
+    Args:
+        require_auth: Enforce HTTP Bearer authentication on network transports.
+        token_verifier: Optional custom TokenVerifier (defaults to env-backed verifier).
+        required_scopes: Required scopes for authenticated requests.
+
+    Returns:
+        Configured MCPServer with tools, resources, prompts, and /healthz registered.
+
+    Raises:
+        ValueError: If ``require_auth=True`` and no Bearer tokens are configured.
+    """
+    resolved_verifier = token_verifier
+    if resolved_verifier is None:
+        env_verifier = StaticBearerTokenVerifier.from_env()
+        if env_verifier.token_count > 0:
+            resolved_verifier = env_verifier
+        elif require_auth:
+            raise ValueError(
+                "Fail-closed: Bearer authentication is required (--require-auth / MCP_REQUIRE_AUTH), "
+                "but no tokens were found in MCP_AUTH_TOKENS or MCP_BEARER_TOKEN."
+            )
+
+    auth_settings = (
+        create_auth_settings(required_scopes=required_scopes)
+        if resolved_verifier is not None
+        else None
+    )
+
+    server = MCPServer(
+        name=SERVER_NAME,
+        instructions=SERVER_INSTRUCTIONS,
+        auth=auth_settings,
+        token_verifier=resolved_verifier,
+    )
+    register_tools(server)
+    register_resources(server)
+    register_prompts(server)
+    register_health_route(server)
+    return server
+
+
+# Default module-level MCPServer (used by `mcp dev`, stdio CLI, and local inspection)
+mcp = create_mcp_server(require_auth=False)
+
+
+def create_sse_app(
+    *,
+    host: str = "0.0.0.0",
+    require_auth: bool = False,
+    token_verifier: TokenVerifier | None = None,
+    required_scopes: list[str] | None = None,
+) -> Starlette:
+    """Create the Starlette ASGI app for SSE transport with optional Bearer auth."""
+    server = create_mcp_server(
+        require_auth=require_auth,
+        token_verifier=token_verifier,
+        required_scopes=required_scopes,
+    )
+    return server.sse_app(host=host)
+
+
+def create_streamable_http_app(
+    *,
+    host: str = "0.0.0.0",
+    require_auth: bool = False,
+    token_verifier: TokenVerifier | None = None,
+    required_scopes: list[str] | None = None,
+) -> Starlette:
+    """Create the Starlette ASGI app for Streamable-HTTP transport with optional Bearer auth."""
+    server = create_mcp_server(
+        require_auth=require_auth,
+        token_verifier=token_verifier,
+        required_scopes=required_scopes,
+    )
+    return server.streamable_http_app(host=host)
 
 
 def populate_sample_logs(log_dir: Path) -> None:
-    """Populate initial realistic sample logs if directory is empty."""
-    log_dir.mkdir(parents=True, exist_ok=True)
+    """Populate initial realistic sample logs if directory is empty and writable."""
+    if os.getenv("TELEMETRY_READ_ONLY_LOGS", "").lower() in ("true", "1", "yes"):
+        return
 
-    auth_log = log_dir / "auth.log"
-    if not auth_log.exists():
-        auth_log.write_text(
+    try:
+        log_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        # Gracefully tolerate read-only container volume mounts (/logs:ro)
+        return
+
+    sample_files: dict[str, str] = {
+        "auth.log": (
             "[2026-10-25 18:30:11] [INFO] Auth service started worker-pool=4\n"
             "[2026-10-25 18:45:22] [INFO] JWT key rotation completed successfully\n"
             "[2026-10-25 18:58:04] [WARN] High latency detected on login endpoint latency_ms=452\n"
             "[2026-10-25 18:59:15] [ERROR] Connection timeout to Redis cache at 10.0.4.12:6379 after 5000ms\n"
             "[2026-10-25 18:59:18] [ERROR] Fallback session lookup failed: Redis connection unavailable\n"
-            "[2026-10-25 19:01:02] [ERROR] Connection timeout to Redis cache at 10.0.4.12:6379 after 5000ms\n",
-            encoding="utf-8",
-        )
-
-    payment_log = log_dir / "payment.log"
-    if not payment_log.exists():
-        payment_log.write_text(
+            "[2026-10-25 19:01:02] [ERROR] Connection timeout to Redis cache at 10.0.4.12:6379 after 5000ms\n"
+        ),
+        "payment.log": (
             "[2026-10-25 18:31:00] [INFO] Payment gateway provider stripe-us-east connected\n"
             "[2026-10-25 18:42:10] [INFO] Processed checkout tx_id=tx_994821 amount=49.99 status=success\n"
             "[2026-10-25 18:55:33] [WARN] Gateway response time degraded gateway=stripe latency_ms=890\n"
-            "[2026-10-25 19:00:12] [ERROR] Payment capture failed tx_id=tx_994825: 504 Gateway Timeout\n",
-            encoding="utf-8",
-        )
-
-    database_log = log_dir / "database.log"
-    if not database_log.exists():
-        database_log.write_text(
+            "[2026-10-25 19:00:12] [ERROR] Payment capture failed tx_id=tx_994825: 504 Gateway Timeout\n"
+        ),
+        "database.log": (
             "[2026-10-25 18:30:00] [INFO] PostgreSQL connection pool initialized max_connections=50\n"
             "[2026-10-25 18:40:15] [INFO] Checkpoint starting: time\n"
             "[2026-10-25 18:40:45] [INFO] Checkpoint complete: 42 buffers written\n"
             "[2026-10-25 18:52:19] [WARN] Slow query detected duration_ms=1240 query=\"SELECT * FROM orders WHERE status = 'pending'\"\n"
-            "[2026-10-25 19:02:40] [INFO] Connection pool healthy active_connections=18 idle=32\n",
-            encoding="utf-8",
-        )
-
-    inference_log = log_dir / "inference.log"
-    if not inference_log.exists():
-        inference_log.write_text(
+            "[2026-10-25 19:02:40] [INFO] Connection pool healthy active_connections=18 idle=32\n"
+        ),
+        "inference.log": (
             "[2026-10-25 18:30:00] [INFO] vllm-mlx continuous batching engine initialized on Apple M5 Pro Metal GPU\n"
             "[2026-10-25 18:30:05] [INFO] Model mlx-community/Qwen2.5-Coder-7B-Instruct-4bit loaded into 48GB unified memory\n"
             "[2026-10-25 18:30:10] [INFO] Prefix caching enabled. KV-cache capacity: 32768 tokens\n"
             "[2026-10-25 18:35:20] [INFO] Request batch processed tokens_per_sec=74.2 clients=2\n"
-            "[2026-10-25 19:05:12] [INFO] LiteLLM gateway proxy health check: 200 OK from 0.0.0.0:11434\n",
-            encoding="utf-8",
-        )
-
-    # Hybrid-Trust HFT Quant scenario log
-    matching_log = log_dir / "matching_engine.log"
-    if not matching_log.exists():
-        matching_log.write_text(
+            "[2026-10-25 19:05:12] [INFO] LiteLLM gateway proxy health check: 200 OK from 0.0.0.0:11434\n"
+        ),
+        "matching_engine.log": (
             "[2026-10-25 18:30:00] [INFO] Matching engine initialized book_depth=500 symbol=AAPL\n"
             "[2026-10-25 18:35:10] [INFO] Order book sequence initialized sequence_head=100492\n"
             "[2026-10-25 18:50:12] [WARN] Concurrency barrier latency spiked to 420ns in order_book_ring_buffer\n"
             "[2026-10-25 18:58:30] [ERROR] Lock_free_sequence_barrier hazard detected: Thread 4 missed release barrier at sequence 108422\n"
-            "[2026-10-25 18:58:31] [ERROR] Desync in proprietary_pricing_model: formula_weights: [0.42, 0.18, 0.35, 0.05] buffer corrupted\n",
-            encoding="utf-8",
-        )
+            "[2026-10-25 18:58:31] [ERROR] Desync in proprietary_pricing_model: formula_weights: [0.42, 0.18, 0.35, 0.05] buffer corrupted\n"
+        ),
+        "ehr.log": (
+            "[2026-10-25 18:32:00] [INFO] EHR clinical intake sync initialized node=10.20.1.14\n"
+            "[2026-10-25 18:48:11] [WARN] Insurance eligibility lookup slow latency_ms=1420 patient_id=PT-90218\n"
+            "[2026-10-25 18:59:44] [ERROR] HL7 FHIR claim submission failed mrn=MRN-884912 ssn=000-12-3456 email=billing@hospital.org\n"
+            "[2026-10-25 19:00:15] [CRITICAL] Copay settlement deadlock with payment gateway card=4111-1111-1111-1111 cvv=482\n"
+        ),
+    }
+
+    for filename, content in sample_files.items():
+        file_path = log_dir / filename
+        if not file_path.exists():
+            try:
+                file_path.write_text(content, encoding="utf-8")
+            except OSError:
+                # Stop attempting writes if volume is read-only
+                return
 
 
 def run_server(
@@ -288,6 +403,7 @@ def run_server(
     host: str = "0.0.0.0",
     port: int = 8080,
     log_dir: Path | None = None,
+    require_auth: bool | None = None,
 ) -> None:
     """Execute the MCP server with the specified transport protocol.
 
@@ -296,16 +412,26 @@ def run_server(
         host: Host IP to bind for network transports (SSE/HTTP).
         port: Port number for network transports.
         log_dir: Target directory containing log files.
+        require_auth: Enforce HTTP Bearer authentication on network transports.
+            Defaults to checking ``MCP_REQUIRE_AUTH`` env var.
     """
     target_log_dir = log_dir or settings.log_dir
     populate_sample_logs(target_log_dir)
 
+    auth_flag = (
+        require_auth
+        if require_auth is not None
+        else os.getenv("MCP_REQUIRE_AUTH", "false").lower() in ("true", "1", "yes")
+    )
+
     if transport == "stdio":
         mcp.run(transport="stdio")
     elif transport == "sse":
-        mcp.run(transport="sse", host=host, port=port)
+        server = create_mcp_server(require_auth=auth_flag)
+        server.run(transport="sse", host=host, port=port)
     elif transport == "streamable-http":
-        mcp.run(transport="streamable-http", host=host, port=port)
+        server = create_mcp_server(require_auth=auth_flag)
+        server.run(transport="streamable-http", host=host, port=port)
     else:
         raise ValueError(f"Unsupported transport protocol: {transport}")
 
@@ -344,6 +470,12 @@ def parse_args(args: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Override security mode for hybrid-trust enforcement",
     )
+    parser.add_argument(
+        "--require-auth",
+        action="store_true",
+        default=os.getenv("MCP_REQUIRE_AUTH", "false").lower() in ("true", "1", "yes"),
+        help="Require HTTP Bearer token authentication on SSE / HTTP transports",
+    )
     return parser.parse_args(args)
 
 
@@ -358,4 +490,5 @@ if __name__ == "__main__":
         host=parsed.host,
         port=parsed.port,
         log_dir=parsed.log_dir,
+        require_auth=parsed.require_auth,
     )
